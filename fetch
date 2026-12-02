@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Set up a day: create src/bin/dayNN.rs from the template and download the input.
+#
+#   ./fetch 2        # day 2
+#
+# Needs your AoC session cookie in ~/.config/aoc/session (see README.md).
+# Never overwrites an existing solution or input.
+
+set -euo pipefail
+
+YEAR=2026
+SESSION_FILE="${AOC_SESSION_FILE:-$HOME/.config/aoc/session}"
+USER_AGENT="github.com/brix101/aoc-2026 fetch script"
+
+if [[ $# -ne 1 || ! "$1" =~ ^[0-9]+$ ]] || ((10#$1 < 1 || 10#$1 > 25)); then
+  echo "usage: ./fetch DAY   (DAY is 1-25)" >&2
+  exit 1
+fi
+
+day=$((10#$1))
+dd=$(printf "%02d" "$day")
+root="$(cd "$(dirname "$0")" && pwd)"
+solution="$root/src/bin/day$dd.rs"
+input="$root/inputs/day$dd.txt"
+
+# 1. Solution file from the template
+if [[ -e "$solution" ]]; then
+  echo "src/bin/day$dd.rs exists, leaving it"
+else
+  mkdir -p "$root/src/bin"
+  cat >"$solution" <<EOF
+const INPUT: &str = include_str!("../../inputs/day$dd.txt");
+
+fn part1(input: &str) -> i64 {
+    input.lines().count() as i64
+}
+
+fn part2(_input: &str) -> i64 {
+    0
+}
+
+fn main() {
+    println!("Part 1: {}", part1(INPUT));
+    println!("Part 2: {}", part2(INPUT));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXAMPLE: &str = "\\
+line one
+line two";
+
+    #[test]
+    fn part1_example() {
+        assert_eq!(part1(EXAMPLE), 2);
+    }
+}
+EOF
+  echo "created src/bin/day$dd.rs"
+fi
+
+# 2. Input (downloaded once; it never changes)
+mkdir -p "$root/inputs"
+if [[ -s "$input" ]] && ! grep -q "Please log in" "$input"; then
+  echo "inputs/day$dd.txt exists, leaving it"
+  exit 0
+fi
+
+if [[ ! -s "$SESSION_FILE" ]]; then
+  touch "$input" # so the solution still compiles
+  echo "error: no session cookie in $SESSION_FILE (see README.md, \"Save the cookie\")" >&2
+  exit 1
+fi
+
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+session="$(tr -d '[:space:]' <"$SESSION_FILE")"
+
+if ! curl -sSf -A "$USER_AGENT" -b "session=$session" \
+  "https://adventofcode.com/$YEAR/day/$day/input" -o "$tmp"; then
+  touch "$input"
+  echo "error: download failed. The puzzle may not be out yet, or the cookie is wrong or expired." >&2
+  exit 1
+fi
+
+mv "$tmp" "$input"
+echo "downloaded inputs/day$dd.txt ($(wc -l <"$input" | tr -d ' ') lines)"
